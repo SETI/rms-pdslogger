@@ -1935,6 +1935,20 @@ class Test_PdsLogger(unittest.TestCase):
             finally:
                 handler.close()
 
+    def test_plain_file_handler_removed(self):
+        # A logging.FileHandler made elsewhere has no fcpath; it is still found by its
+        # absolute path and removed
+        RESET()
+        with tempfile.TemporaryDirectory() as tmp:
+            handler = logging.FileHandler(pathlib.Path(tmp) / 'plain.log')
+            pl = PdsLogger.get_logger('plain.handler')
+            pl.add_handler(handler)
+            self.assertEqual(pl.handlers, [handler])
+            pl.remove_handler(handler)
+            self.assertEqual(pl.handlers, [])
+            self.assertEqual(pl._handler_by_local_abspath, {})
+            handler.close()  # Required for Windows to delete the tree
+
     def test_relative_path_added_as_a_string(self):
         # A path given straight to add_handler is resolved when its handler is made
         RESET()
