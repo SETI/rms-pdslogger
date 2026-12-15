@@ -1964,6 +1964,30 @@ class Test_PdsLogger(unittest.TestCase):
             finally:
                 handler.close()
 
+    @unittest.skipIf(sys.platform == 'win32', 'symbolic links need privileges on Windows')
+    def test_relative_symlinked_log_path_keeps_its_name(self):
+        # A relative path through a symbolic link is made absolute without following it
+        RESET()
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            # Resolved, since the working directory is the physical path when the
+            # temporary root itself is reached through a link
+            tmp = pathlib.Path(tmp).resolve()
+            (tmp / 'archive').mkdir()
+            (tmp / 'logs').mkdir()
+            (tmp / 'archive' / 'actual.txt').write_text('')
+            (tmp / 'logs' / 'alias.log').symlink_to(pathlib.Path('../archive/actual.txt'))
+            try:
+                os.chdir(tmp)
+                handler = file_handler('logs/alias.log', suffix='worker')
+                try:
+                    self.assertEqual(pathlib.Path(handler.fcpath.as_posix()),
+                                     tmp / 'logs' / 'alias_worker.log')
+                finally:
+                    handler.close()
+            finally:
+                os.chdir(cwd)
+
     def test_plain_file_handler_removed(self):
         # A logging.FileHandler made elsewhere has no fcpath; it is still found by its
         # absolute path and removed
