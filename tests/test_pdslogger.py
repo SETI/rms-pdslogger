@@ -1878,6 +1878,65 @@ class Test_PdsLogger(unittest.TestCase):
                 handler.close()  # Required for Windows to be able to delete the tree
             filecache.delete_cache()
 
+    def test_relative_handler_removed_from_another_directory(self):
+        # A handler added at a relative path is registered by its absolute path, so it
+        # can be removed after the working directory has changed. It used to stay
+        # attached, silently, which also stopped the logger printing to stdout.
+        RESET()
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            first = pathlib.Path(tmp) / 'first'
+            second = pathlib.Path(tmp) / 'second'
+            (first / 'logs').mkdir(parents=True)
+            second.mkdir()
+            try:
+                for remove in ('handler', 'all', 'path'):
+                    os.chdir(first)
+                    pl = PdsLogger.get_logger('relative.' + remove)
+                    handler = file_handler('logs/' + remove + '.log')
+                    pl.add_handler(handler)
+                    self.assertEqual(pl.handlers, [handler])
+                    self.assertTrue(handler.fcpath.is_absolute())
+                    self.assertEqual(
+                        handler.fcpath.as_posix(),
+                        (first / 'logs' / (remove + '.log')).resolve().as_posix())
+
+                    os.chdir(second)
+                    if remove == 'handler':
+                        pl.remove_handler(handler)
+                    elif remove == 'all':
+                        pl.remove_all_handlers()
+                    else:
+                        # An absolute path names the same file from anywhere
+                        pl.remove_handler(first / 'logs' / (remove + '.log'))
+                    self.assertEqual(pl.handlers, [])
+                    self.assertEqual(pl._logger.handlers, [])
+                    self.assertEqual(pl._handler_by_local_abspath, {})
+                    handler.close()  # Required for Windows to delete the tree
+            finally:
+                os.chdir(cwd)
+
+    def test_relative_path_added_as_a_string(self):
+        # A path given straight to add_handler is resolved when its handler is made
+        RESET()
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            first = pathlib.Path(tmp) / 'first'
+            second = pathlib.Path(tmp) / 'second'
+            first.mkdir()
+            second.mkdir()
+            try:
+                os.chdir(first)
+                pl = PdsLogger.get_logger('relative.string')
+                pl.add_handler('x.log')
+                handler = pl.handlers[0]
+                os.chdir(second)
+                pl.remove_all_handlers()
+                self.assertEqual(pl.handlers, [])
+                handler.close()
+            finally:
+                os.chdir(cwd)
+
     def test_stream_handler(self):
         RESET()
         h = P.stream_handler()
