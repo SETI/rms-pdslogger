@@ -2461,10 +2461,11 @@ def file_handler(logpath, level=HIDDEN+1, rotation='none', suffix=''):
     # absolute path and finds it again by that path to remove it; a relative path would
     # be resolved against whatever the working directory is at the time, so a handler
     # added in one directory could not be removed from another. Symbolic links are not
-    # followed: the suffix and date below apply to the name as given.
+    # followed: the suffix and date below apply to the name as given. The local path,
+    # not the text of the FCPath, is made absolute, so that a file:// URI names the file
+    # it points to rather than a directory called "file:".
     if logpath.is_local():
-        logpath = FCPath(Path(logpath.as_posix()).expanduser().absolute(),
-                         copy_from=logpath)
+        logpath = FCPath(logpath.get_local_path(), copy_from=logpath)
 
     local_logpath = logpath.get_local_path()
 

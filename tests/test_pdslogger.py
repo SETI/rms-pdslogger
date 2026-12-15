@@ -1894,24 +1894,53 @@ class Test_PdsLogger(unittest.TestCase):
                     os.chdir(first)
                     pl = PdsLogger.get_logger('relative.' + remove)
                     handler = file_handler('logs/' + remove + '.log')
-                    pl.add_handler(handler)
-                    self.assertEqual(pl.handlers, [handler])
-                    self.assertTrue(handler.fcpath.is_absolute())
-                    self.assertEqual(
-                        pathlib.Path(handler.fcpath.as_posix()).resolve(),
-                        (first / 'logs' / (remove + '.log')).resolve())
+                    try:
+                        pl.add_handler(handler)
+                        self.assertEqual(pl.handlers, [handler])
+                        self.assertTrue(handler.fcpath.is_absolute())
+                        self.assertEqual(
+                            pathlib.Path(handler.fcpath.as_posix()).resolve(),
+                            (first / 'logs' / (remove + '.log')).resolve())
 
-                    os.chdir(second)
-                    if remove == 'handler':
-                        pl.remove_handler(handler)
-                    elif remove == 'all':
-                        pl.remove_all_handlers()
-                    else:
-                        # An absolute path names the same file from anywhere
-                        pl.remove_handler(first / 'logs' / (remove + '.log'))
+                        os.chdir(second)
+                        if remove == 'handler':
+                            pl.remove_handler(handler)
+                        elif remove == 'all':
+                            pl.remove_all_handlers()
+                        else:
+                            # An absolute path names the same file from anywhere
+                            pl.remove_handler(first / 'logs' / (remove + '.log'))
+                        self.assertEqual(pl.handlers, [])
+                        self.assertEqual(pl._logger.handlers, [])
+                        self.assertEqual(pl._handler_by_local_abspath, {})
+                    finally:
+                        handler.close()  # Required for Windows to delete the tree
+            finally:
+                os.chdir(cwd)
+
+    def test_file_uri_handler(self):
+        # A file:// URI names the file it points to, wherever the working directory is
+        RESET()
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = pathlib.Path(tmp) / 'logs'
+            elsewhere = pathlib.Path(tmp) / 'elsewhere'
+            logs.mkdir()
+            elsewhere.mkdir()
+            try:
+                os.chdir(elsewhere)
+                handler = file_handler((logs / 'uri.log').as_uri())
+                try:
+                    pl = PdsLogger.get_logger('file.uri')
+                    pl.add_handler(handler)
+                    pl.warning('through a URI')
+                    self.assertEqual(pathlib.Path(handler.baseFilename).resolve(),
+                                     (logs / 'uri.log').resolve())
+                    self.assertIn('through a URI', (logs / 'uri.log').read_text())
+                    self.assertEqual(list(elsewhere.iterdir()), [])
+                    pl.remove_handler(handler)
                     self.assertEqual(pl.handlers, [])
-                    self.assertEqual(pl._logger.handlers, [])
-                    self.assertEqual(pl._handler_by_local_abspath, {})
+                finally:
                     handler.close()  # Required for Windows to delete the tree
             finally:
                 os.chdir(cwd)
@@ -1941,13 +1970,15 @@ class Test_PdsLogger(unittest.TestCase):
         RESET()
         with tempfile.TemporaryDirectory() as tmp:
             handler = logging.FileHandler(pathlib.Path(tmp) / 'plain.log')
-            pl = PdsLogger.get_logger('plain.handler')
-            pl.add_handler(handler)
-            self.assertEqual(pl.handlers, [handler])
-            pl.remove_handler(handler)
-            self.assertEqual(pl.handlers, [])
-            self.assertEqual(pl._handler_by_local_abspath, {})
-            handler.close()  # Required for Windows to delete the tree
+            try:
+                pl = PdsLogger.get_logger('plain.handler')
+                pl.add_handler(handler)
+                self.assertEqual(pl.handlers, [handler])
+                pl.remove_handler(handler)
+                self.assertEqual(pl.handlers, [])
+                self.assertEqual(pl._handler_by_local_abspath, {})
+            finally:
+                handler.close()  # Required for Windows to delete the tree
 
     def test_relative_path_added_as_a_string(self):
         # A path given straight to add_handler is resolved when its handler is made
@@ -1963,10 +1994,12 @@ class Test_PdsLogger(unittest.TestCase):
                 pl = PdsLogger.get_logger('relative.string')
                 pl.add_handler('x.log')
                 handler = pl.handlers[0]
-                os.chdir(second)
-                pl.remove_all_handlers()
-                self.assertEqual(pl.handlers, [])
-                handler.close()
+                try:
+                    os.chdir(second)
+                    pl.remove_all_handlers()
+                    self.assertEqual(pl.handlers, [])
+                finally:
+                    handler.close()  # Required for Windows to delete the tree
             finally:
                 os.chdir(cwd)
 
