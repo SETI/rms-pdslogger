@@ -2457,12 +2457,13 @@ def file_handler(logpath, level=HIDDEN+1, rotation='none', suffix=''):
     if not logpath.suffix:
         logpath = logpath.with_suffix('.log')
 
-    # Resolve a local path now. A PdsLogger registers a file handler by its absolute
-    # path and finds it again by that path to remove it; a relative path would be
-    # resolved against whatever the working directory is at the time, so a handler added
-    # in one directory could not be removed from another.
+    # Make a local path absolute now. A PdsLogger registers a file handler by its
+    # absolute path and finds it again by that path to remove it; a relative path would
+    # be resolved against whatever the working directory is at the time, so a handler
+    # added in one directory could not be removed from another. Symbolic links are not
+    # followed: the suffix and date below apply to the name as given.
     if logpath.is_local():
-        logpath = FCPath(Path(logpath.as_posix()).expanduser().resolve(),
+        logpath = FCPath(Path(logpath.as_posix()).expanduser().absolute(),
                          copy_from=logpath)
 
     local_logpath = logpath.get_local_path()

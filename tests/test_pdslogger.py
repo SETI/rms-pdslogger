@@ -1898,8 +1898,8 @@ class Test_PdsLogger(unittest.TestCase):
                     self.assertEqual(pl.handlers, [handler])
                     self.assertTrue(handler.fcpath.is_absolute())
                     self.assertEqual(
-                        handler.fcpath.as_posix(),
-                        (first / 'logs' / (remove + '.log')).resolve().as_posix())
+                        pathlib.Path(handler.fcpath.as_posix()).resolve(),
+                        (first / 'logs' / (remove + '.log')).resolve())
 
                     os.chdir(second)
                     if remove == 'handler':
@@ -1915,6 +1915,25 @@ class Test_PdsLogger(unittest.TestCase):
                     handler.close()  # Required for Windows to delete the tree
             finally:
                 os.chdir(cwd)
+
+    @unittest.skipIf(sys.platform == 'win32', 'symbolic links need privileges on Windows')
+    def test_symlinked_log_path_keeps_its_name(self):
+        # Making the path absolute must not follow a symbolic link, or a suffix or date
+        # would be added to the link target's name, in the target's directory
+        RESET()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            (tmp / 'archive').mkdir()
+            (tmp / 'logs').mkdir()
+            (tmp / 'archive' / 'actual.txt').write_text('')
+            (tmp / 'logs' / 'alias.log').symlink_to(tmp / 'archive' / 'actual.txt')
+            handler = file_handler(tmp / 'logs' / 'alias.log', suffix='worker')
+            try:
+                self.assertEqual(handler.fcpath.name, 'alias_worker.log')
+                self.assertEqual(pathlib.Path(handler.fcpath.as_posix()).parent,
+                                 tmp / 'logs')
+            finally:
+                handler.close()
 
     def test_relative_path_added_as_a_string(self):
         # A path given straight to add_handler is resolved when its handler is made
