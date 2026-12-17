@@ -968,8 +968,7 @@ class PdsLogger(logging.Logger):
 
             # Save a FileHandler in the global dictionary by absolute path string
             if isinstance(handler, logging.FileHandler):
-                abspath = str(Path(handler.baseFilename).expanduser()
-                              .absolute().resolve())
+                abspath = _handler_abspath(handler)
                 if abspath in self._handler_by_local_abspath:
                     continue                            # log file already in use
 
@@ -1030,10 +1029,14 @@ class PdsLogger(logging.Logger):
                 remove_one_handler(handler)
                 continue
 
-            # Identify an FCPath and abspath if any
-            if hasattr(handler, 'fcpath'):
-                fcpath = handler.fcpath
-                abspath = str(fcpath.get_local_path().expanduser().absolute().resolve())
+            # Identify an FCPath and abspath if any. A FileHandler is found by the same
+            # key it was registered under, its own absolute path, which doesn't depend on
+            # the current working directory.
+            if isinstance(handler, logging.FileHandler):
+                abspath = _handler_abspath(handler)
+                fcpath = getattr(handler, 'fcpath', None)
+                if fcpath is None:
+                    fcpath = self._fcpath_by_local_abspath.get(abspath, None)
             elif isinstance(path, FCPath):
                 fcpath = path
                 abspath = str(fcpath.get_local_path().expanduser().absolute().resolve())
@@ -2383,6 +2386,21 @@ STDOUT_HANDLER.setLevel(HIDDEN + 1)
 stdout_handler = STDOUT_HANDLER             # deprecated name
 NULL_HANDLER = logging.NullHandler()
 
+def _handler_abspath(handler):
+    """The key a FileHandler is registered under: its resolved absolute path.
+
+    logging.FileHandler makes its file name absolute when it is created, so this doesn't
+    depend on the working directory at the time it is called.
+
+    Parameters:
+        handler (logging.FileHandler): The handler.
+
+    Returns:
+        str: The resolved absolute path of the handler's log file.
+    """
+    return str(Path(handler.baseFilename).expanduser().absolute().resolve())
+
+
 def file_handler(logpath, level=HIDDEN+1, rotation='none', suffix=''):
     """File handler for a PdsLogger.
 
@@ -2438,6 +2456,21 @@ def file_handler(logpath, level=HIDDEN+1, rotation='none', suffix=''):
     logpath = FCPath(logpath)
     if not logpath.suffix:
         logpath = logpath.with_suffix('.log')
+
+    # Make a local path absolute now. A PdsLogger registers a file handler by its
+    # absolute path and finds it again by that path to remove it; a relative path would
+    # be resolved against whatever the working directory is at the time, so a handler
+    # added in one directory could not be removed from another. Symbolic links are not
+    # followed: the suffix and date below apply to the name as given. A file:// URI is
+    # converted through its local path, which is already absolute, so that it names the
+    # file it points to rather than a directory called "file:".
+    if logpath.is_local():
+        path_text = logpath.as_posix()
+        if path_text.startswith('file://'):
+            local_path = logpath.get_local_path()
+        else:
+            local_path = Path(path_text).expanduser().absolute()
+        logpath = FCPath(local_path, copy_from=logpath)
 
     local_logpath = logpath.get_local_path()
 
